@@ -2,8 +2,10 @@ package com.inspirecamp7.myspringboot4lab.service;
 
 import com.inspirecamp7.myspringboot4lab.controller.dto.BookDTO;
 import com.inspirecamp7.myspringboot4lab.entity.Book;
+import com.inspirecamp7.myspringboot4lab.entity.BookDetail;
 import com.inspirecamp7.myspringboot4lab.exception.BusinessException;
 import com.inspirecamp7.myspringboot4lab.exception.ErrorCode;
+import com.inspirecamp7.myspringboot4lab.repository.BookDetailRepository;
 import com.inspirecamp7.myspringboot4lab.repository.BookRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -17,66 +19,108 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class BookService {
     private final BookRepository bookRepository;
+    private final BookDetailRepository bookDetailRepository;
 
     // 모든 도서 조회
-    public List<BookDTO.BookResponse> getAllBooks() {
+    public List<BookDTO.Response> getAllBooks() {
         return bookRepository.findAll().stream()
-                .map(BookDTO.BookResponse::from)
+                .map(BookDTO.Response::fromEntity)
                 .collect(Collectors.toList());
     }
 
-    // ID로 도서 조회
-    public BookDTO.BookResponse getBookById(Long id) {
-        Book book = bookRepository.findById(id)
+    // ID로 상세정보를 포함한 도서 조회
+    public BookDTO.Response getBookById(Long id) {
+        Book book = bookRepository.findByIdWithBookDetail(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "id", id));
-        return BookDTO.BookResponse.from(book);
+        return BookDTO.Response.fromEntity(book);
     }
 
-    // ISBN으로 도서 조회
-    public BookDTO.BookResponse getBookByIsbn(String isbn) {
-        Book book = bookRepository.findByIsbn(isbn)
+    // ISBN으로 상세정보를 포함한 도서 조회
+    public BookDTO.Response getBookByIsbn(String isbn) {
+        Book book = bookRepository.findByIsbnWithBookDetail(isbn)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "ISBN", isbn));
-        return BookDTO.BookResponse.from(book);
+        return BookDTO.Response.fromEntity(book);
     }
 
-    // 저자로 도서 목록 조회
-    public List<BookDTO.BookResponse> getBooksByAuthor(String author) {
-        return bookRepository.findByAuthor(author).stream()
-                .map(BookDTO.BookResponse::from)
+    // 저자로 도서 검색
+    public List<BookDTO.Response> getBooksByAuthor(String author) {
+        return bookRepository.findByAuthorContainingIgnoreCase(author).stream()
+                .map(BookDTO.Response::fromEntity)
                 .collect(Collectors.toList());
     }
 
-    // 도서 등록
-    @Transactional
-    public BookDTO.BookResponse createBook(BookDTO.BookCreateRequest request) {
-        Book savedBook = bookRepository.save(request.toEntity());
-        return BookDTO.BookResponse.from(savedBook);
+    // 제목으로 도서 검색
+    public List<BookDTO.Response> getBooksByTitle(String title) {
+        return bookRepository.findByTitleContainingIgnoreCase(title).stream()
+                .map(BookDTO.Response::fromEntity)
+                .collect(Collectors.toList());
     }
 
-    // 입력된 도서 정보만 수정
+    // 도서와 상세정보 등록
     @Transactional
-    public BookDTO.BookResponse updateBook(Long id, BookDTO.BookUpdateRequest request) {
-        Book existingBook = bookRepository.findById(id)
+    public BookDTO.Response createBook(BookDTO.Request request) {
+        if (bookRepository.existsByIsbn(request.getIsbn())) {
+            throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
+        }
+        Book book = Book.builder()
+                .title(request.getTitle())
+                .author(request.getAuthor())
+                .isbn(request.getIsbn())
+                .price(request.getPrice())
+                .publishDate(request.getPublishDate())
+                .build();
+        if (request.getDetailRequest() != null) {
+            BookDTO.BookDetailDTO detailRequest = request.getDetailRequest();
+            BookDetail detail = BookDetail.builder()
+                    .description(detailRequest.getDescription())
+                    .language(detailRequest.getLanguage())
+                    .pageCount(detailRequest.getPageCount())
+                    .publisher(detailRequest.getPublisher())
+                    .coverImageUrl(detailRequest.getCoverImageUrl())
+                    .edition(detailRequest.getEdition())
+                    .book(book)
+                    .build();
+            book.setBookDetail(detail);
+        }
+        return BookDTO.Response.fromEntity(bookRepository.save(book));
+    }
+
+    // 도서와 상세정보 수정
+    @Transactional
+    public BookDTO.Response updateBook(Long id, BookDTO.Request request) {
+        Book book = bookRepository.findByIdWithBookDetail(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "id", id));
-        if (request.getTitle() != null) {
-            existingBook.setTitle(request.getTitle());
+        if (!book.getIsbn().equals(request.getIsbn()) &&
+                bookRepository.existsByIsbn(request.getIsbn())) {
+            throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
         }
-        if (request.getAuthor() != null) {
-            existingBook.setAuthor(request.getAuthor());
+        book.setTitle(request.getTitle());
+        book.setAuthor(request.getAuthor());
+        book.setIsbn(request.getIsbn());
+        book.setPrice(request.getPrice());
+        book.setPublishDate(request.getPublishDate());
+        if (request.getDetailRequest() != null) {
+            BookDetail detail = book.getBookDetail();
+            if (detail == null) {
+                detail = new BookDetail();
+                detail.setBook(book);
+                book.setBookDetail(detail);
+            }
+            BookDTO.BookDetailDTO detailRequest = request.getDetailRequest();
+            detail.setDescription(detailRequest.getDescription());
+            detail.setLanguage(detailRequest.getLanguage());
+            detail.setPageCount(detailRequest.getPageCount());
+            detail.setPublisher(detailRequest.getPublisher());
+            detail.setCoverImageUrl(detailRequest.getCoverImageUrl());
+            detail.setEdition(detailRequest.getEdition());
         }
-        if (request.getPrice() != null) {
-            existingBook.setPrice(request.getPrice());
-        }
-        if (request.getPublishDate() != null) {
-            existingBook.setPublishDate(request.getPublishDate());
-        }
-        return BookDTO.BookResponse.from(bookRepository.save(existingBook));
+        return BookDTO.Response.fromEntity(bookRepository.save(book));
     }
 
-    // 도서 삭제
+    // 도서와 상세정보 삭제
     @Transactional
     public void deleteBook(Long id) {
         Book book = bookRepository.findById(id)
