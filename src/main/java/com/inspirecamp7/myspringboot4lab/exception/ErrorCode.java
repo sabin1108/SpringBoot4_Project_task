@@ -27,7 +27,11 @@ public enum ErrorCode {
             HttpStatus.CONFLICT),
 
     // Book specific errors - 도서 관련 특수한 경우
-    ISBN_DUPLICATE("Book already exists with ISBN: %s", HttpStatus.CONFLICT);
+    ISBN_DUPLICATE("Book already exists with ISBN: %s", HttpStatus.CONFLICT),
+
+    // Publisher specific errors - 출판사 관련 특수한 경우
+    PUBLISHER_NAME_DUPLICATE("Publisher already exists with name: %s", HttpStatus.CONFLICT),
+    PUBLISHER_HAS_BOOKS("Cannot delete publisher with id: %s. It has %s books", HttpStatus.CONFLICT);
 
     private final String messageTemplate;
     private final HttpStatus httpStatus;

@@ -3,10 +3,12 @@ package com.inspirecamp7.myspringboot4lab.service;
 import com.inspirecamp7.myspringboot4lab.controller.dto.BookDTO;
 import com.inspirecamp7.myspringboot4lab.entity.Book;
 import com.inspirecamp7.myspringboot4lab.entity.BookDetail;
+import com.inspirecamp7.myspringboot4lab.entity.Publisher;
 import com.inspirecamp7.myspringboot4lab.exception.BusinessException;
 import com.inspirecamp7.myspringboot4lab.exception.ErrorCode;
 import com.inspirecamp7.myspringboot4lab.repository.BookDetailRepository;
 import com.inspirecamp7.myspringboot4lab.repository.BookRepository;
+import com.inspirecamp7.myspringboot4lab.repository.PublisherRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +22,7 @@ import java.util.stream.Collectors;
 public class BookService {
     private final BookRepository bookRepository;
     private final BookDetailRepository bookDetailRepository;
+    private final PublisherRepository publisherRepository;
 
     // 모든 도서 조회
     public List<BookDTO.Response> getAllBooks() {
@@ -28,9 +31,9 @@ public class BookService {
                 .collect(Collectors.toList());
     }
 
-    // ID로 상세정보를 포함한 도서 조회
+    // ID로 출판사와 상세정보를 포함한 도서 조회
     public BookDTO.Response getBookById(Long id) {
-        Book book = bookRepository.findByIdWithBookDetail(id)
+        Book book = bookRepository.findByIdWithAllDetails(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "id", id));
         return BookDTO.Response.fromEntity(book);
@@ -58,9 +61,23 @@ public class BookService {
                 .collect(Collectors.toList());
     }
 
+    // 출판사별 도서 조회
+    public List<BookDTO.Response> getBooksByPublisherId(Long publisherId) {
+        if (!publisherRepository.existsById(publisherId)) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                    "Publisher", "id", publisherId);
+        }
+        return bookRepository.findByPublisherId(publisherId).stream()
+                .map(BookDTO.Response::fromEntity)
+                .collect(Collectors.toList());
+    }
+
     // 도서와 상세정보 등록
     @Transactional
     public BookDTO.Response createBook(BookDTO.Request request) {
+        Publisher publisher = publisherRepository.findById(request.getPublisherId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Publisher", "id", request.getPublisherId()));
         if (bookRepository.existsByIsbn(request.getIsbn())) {
             throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
         }
@@ -70,6 +87,7 @@ public class BookService {
                 .isbn(request.getIsbn())
                 .price(request.getPrice())
                 .publishDate(request.getPublishDate())
+                .publisher(publisher)
                 .build();
         if (request.getDetailRequest() != null) {
             BookDTO.BookDetailDTO detailRequest = request.getDetailRequest();
@@ -93,6 +111,9 @@ public class BookService {
         Book book = bookRepository.findByIdWithBookDetail(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                         "Book", "id", id));
+        Publisher publisher = publisherRepository.findById(request.getPublisherId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                        "Publisher", "id", request.getPublisherId()));
         if (!book.getIsbn().equals(request.getIsbn()) &&
                 bookRepository.existsByIsbn(request.getIsbn())) {
             throw new BusinessException(ErrorCode.ISBN_DUPLICATE, request.getIsbn());
@@ -102,6 +123,7 @@ public class BookService {
         book.setIsbn(request.getIsbn());
         book.setPrice(request.getPrice());
         book.setPublishDate(request.getPublishDate());
+        book.setPublisher(publisher);
         if (request.getDetailRequest() != null) {
             BookDetail detail = book.getBookDetail();
             if (detail == null) {
